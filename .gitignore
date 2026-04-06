@@ -1,0 +1,21 @@
+# Environments
+venv/
+env/
+.env
+
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Data files (Don't commit potentially sensitive consumption data!)
+*.csv
+*.xlsx
+*.xls
+
+# Mac specific
+.DS_Store
+
+# Streamlit/IDE
+.streamlit/
+.vscode/
