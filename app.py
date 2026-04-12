@@ -46,15 +46,36 @@ if uploaded_file is not None:
         st.stop()
 
     st.sidebar.header("3. Plan Setup")
-    fixed_daily_cost = st.sidebar.number_input("Fixed Daily Cost (€/day)", min_value=0.0, value=0.50, step=0.05)
+    fixed_daily_cost = st.sidebar.number_input("Fixed Daily Cost (€/day)", min_value=0.0, value=0.5000, format="%.4f", step=0.0001)
     
     st.sidebar.subheader("Tariff Periods")
-    num_periods = st.sidebar.radio("Number of rates in your plan", [1, 2, 3], index=0)
+    num_periods = st.sidebar.number_input("Number of rates in your plan", min_value=1, max_value=20, value=1, step=1)
     
     tariff_rules = []
     
     for i in range(num_periods):
-        with st.sidebar.expander(f"Period {i+1} Configuration", expanded=(i==0)):
+        base_name = st.session_state.get(f"name_{i}") or f"Period {i+1}"
+        price_val = st.session_state.get(f"price_{i}", 0.1500)
+        
+        if num_periods > 1:
+            wd_val = st.session_state.get(f"wd_{i}", True)
+            we_val = st.session_state.get(f"we_{i}", True)
+            start_val = st.session_state.get(f"start_{i}", pd.to_datetime("08:00").time())
+            end_val = st.session_state.get(f"end_{i}", pd.to_datetime("22:00").time())
+            
+            days_str = []
+            if wd_val: days_str.append("WD")
+            if we_val: days_str.append("WE")
+            days_out = " + ".join(days_str) if days_str else "None"
+            
+            start_str = start_val.strftime("%H:%M") if hasattr(start_val, 'strftime') else "08:00"
+            end_str = end_val.strftime("%H:%M") if hasattr(end_val, 'strftime') else "22:00"
+            
+            expander_label = f"{base_name} ({price_val:.4f}€ | {days_out} | {start_str}-{end_str})"
+        else:
+            expander_label = f"{base_name} ({price_val:.4f}€)"
+            
+        with st.sidebar.expander(expander_label, expanded=(i==0)):
             name = st.text_input(f"Name (e.g. Vazio)", value=f"Period {i+1}", key=f"name_{i}")
             price = st.number_input(f"Price (€/kWh)", value=0.1500, format="%.4f", step=0.0100, key=f"price_{i}")
             
@@ -88,7 +109,40 @@ if uploaded_file is not None:
     
     uncategorized = df_calc[df_calc['Period'] == 'Uncategorized']
     if not uncategorized.empty:
-        st.warning(f"⚠️ {len(uncategorized)} readings (intervals) did not match your period rules and were treated as €0.00. Please make sure your start and end times cover full 24h ranges!")
+        def merge_time_strings(time_strs):
+            if not len(time_strs):
+                return []
+            mins = sorted([int(t.split(':')[0]) * 60 + int(t.split(':')[1]) for t in time_strs])
+            intervals = []
+            start = prev = mins[0]
+            for current in mins[1:]:
+                if current - prev <= 15:
+                    prev = current
+                else:
+                    intervals.append((start, prev))
+                    start = prev = current
+            intervals.append((start, prev))
+            
+            res = []
+            for s, e in intervals:
+                s_str = f"{s//60:02d}:{s%60:02d}"
+                e_end = e + 15
+                e_str = f"{e_end//60:02d}:{e_end%60:02d}" if e_end < 1440 else "24:00"
+                res.append(f"{s_str}-{e_str}")
+            return res
+
+        missing_wd = merge_time_strings(list(uncategorized[~uncategorized['is_weekend']]['time_str'].unique()))
+        missing_we = merge_time_strings(list(uncategorized[uncategorized['is_weekend']]['time_str'].unique()))
+        
+        msg = f"⚠️ {len(uncategorized)} readings (intervals) did not match your period rules and were treated as €0.00.\n\n"
+        if missing_wd:
+            msg += f"**Missing on Weekdays:** {', '.join(missing_wd[:15])}" + (f" and {len(missing_wd) - 15} more..." if len(missing_wd) > 15 else "") + "\n\n"
+        if missing_we:
+            msg += f"**Missing on Weekends:** {', '.join(missing_we[:15])}" + (f" and {len(missing_we) - 15} more..." if len(missing_we) > 15 else "") + "\n\n"
+            
+        msg += "Please make sure your start and end times cover full 24h ranges!"
+        st.warning(msg)
+        
         with st.expander("View Uncategorized Data"):
             st.write("Here is the raw data that slipped through your time filters:")
             st.dataframe(uncategorized[['Datetime', 'time_str', 'is_weekend', 'Value']])
